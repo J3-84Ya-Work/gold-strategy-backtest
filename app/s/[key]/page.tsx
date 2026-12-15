@@ -12,14 +12,14 @@ export default function StrategyPage() {
 
   const engine = st.engines.find((e) => e.key === key);
   const a = st.accounts[key];
-  if (!engine || !a) return <div className="wrap"><div className="err">Unknown strategy. <Link href="/overview">← Back</Link></div></div>;
+  if (!engine || !a) return <div className="wrap"><div className="err">Unknown strategy. <Link href="/">← Back</Link></div></div>;
 
   const s = acctStats(a, st.cfg.startBal);
   const color = COLORS[key];
 
   return (
     <div className="wrap">
-      <Link className="crumb" href="/overview">← All strategies</Link>
+      <Link className="crumb" href="/">← All strategies</Link>
       <div className="head">
         <h1 style={{ color }}>{engine.name}</h1>
         <span className="badge" style={{ alignSelf: "center" }}>{engine.window} UTC</span>

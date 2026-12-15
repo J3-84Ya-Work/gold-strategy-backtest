@@ -3,11 +3,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const TABS = [
-  { href: "/", label: "Real accounts" },
-  { href: "/overview", label: "Overview" },
+  { href: "/", label: "Overview" },
   { href: "/s/ORB", label: "ORB" },
   { href: "/s/FVG", label: "FVG" },
   { href: "/s/TREND", label: "TREND" },
+  { href: "/accounts", label: "Real accounts" },
 ];
 
 export default function Tabs() {

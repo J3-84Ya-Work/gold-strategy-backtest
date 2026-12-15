@@ -1,112 +1,102 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { COLORS, fmt } from "./ui";
+import { useDashState, acctStats, Chart, TradeTable, COLORS, fmt } from "../ui";
 
-type Snap = {
-  account: string; strategy?: string; symbol?: string;
-  balance?: number; equity?: number; halted?: boolean; received: number;
-  pos?: { side: string; lots: number; entry: number; sl: number; profit: number } | null;
-  deals?: { time: number; lots: number; price: number; profit: number }[];
-};
+export default function Overview() {
+  const { st, err } = useDashState();
+  if (err) return <div className="wrap"><div className="err">Data feed error: {err}. Retrying every 60s.</div></div>;
+  if (!st) return <div className="wrap"><div className="empty">Loading live data…</div></div>;
 
-export default function RealAccounts() {
-  const [state, setState] = useState<{ connected: boolean; accounts: Snap[] } | null>(null);
-  useEffect(() => {
-    const load = () => fetch("/api/mt5").then((r) => r.json()).then(setState).catch(() => {});
-    load();
-    const id = setInterval(load, 15_000);
-    return () => clearInterval(id);
-  }, []);
-
-  if (!state) return <div className="wrap"><div className="empty">Loading…</div></div>;
+  const { accounts, engines, cfg, mt5 } = st;
+  const price = accounts.FVG.price;
+  const hour = new Date().getUTCHours();
+  const active = (w: string) => {
+    const m = w.match(/(\d+)–(\d+)/);
+    return m ? hour >= +m[1] && hour < +m[2] : false;
+  };
+  const allTrades = engines
+    .flatMap((e) => accounts[e.key].trades.map((t) => ({ ...t, acct: e.key })))
+    .sort((a, b) => b.closeT - a.closeT).slice(0, 30);
 
   return (
     <div className="wrap">
-      <h1>Real MT5 accounts</h1>
+      <div className="head">
+        <h1>Gold Bot Live</h1>
+        <span className="price">${fmt(price)}</span>
+        <span className="meta">GC=F · updated {new Date(st.updated).toLocaleTimeString()}</span>
+      </div>
       <div className="meta">
-        One demo account per strategy · EAs report every 60s and instantly on each trade ·
-        page refreshes every 15s ·{" "}
-        <Link href="/overview">Paper accounts &amp; backtests →</Link>
+        Final three strategies · independent $50 paper accounts · same money rules:
+        ${fmt(cfg.slDist)} SL, trail ${fmt(cfg.trailDist)} after breakeven, lots 0.01–{cfg.maxLot},
+        max {cfg.maxTradesPerDay} trades/day · auto-refresh 60s ·{" "}
+        <Link href="/accounts">Real accounts →</Link>
+      </div>
+      <div className="chips">
+        {engines.map((e) => (
+          <span key={e.key} className={`chip ${active(e.window) ? "on" : ""}`}>
+            {e.key} {e.window}{active(e.window) ? " · ACTIVE" : ""}
+          </span>
+        ))}
+        <span className={`chip ${mt5.connected ? "on" : ""}`}>MT5 {mt5.connected ? "connected" : "not connected"}</span>
       </div>
 
-      {!state.connected ? (
+      <div className="section">
+        <h2>Accounts</h2>
+        <div className="card tblwrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Strategy</th><th>Verdict</th><th>Balance</th><th>Return</th>
+                <th>Max DD</th><th>Trades</th><th>Win rate</th><th>PF</th><th>Open</th><th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {engines.map((e) => {
+                const a = accounts[e.key];
+                const s = acctStats(a, cfg.startBal);
+                return (
+                  <tr key={e.key}>
+                    <td>
+                      <Link href={`/s/${e.key}`} style={{ color: COLORS[e.key], fontWeight: 600 }}>
+                        {e.name} →
+                      </Link>
+                    </td>
+                    <td><span className={`badge ${e.verdict}`}>{e.verdict}</span></td>
+                    <td>${fmt(a.bal)}</td>
+                    <td className={s.ret >= 0 ? "pos" : "neg"}>{s.ret >= 0 ? "+" : ""}{fmt(s.ret, 1)}%</td>
+                    <td>{fmt(a.maxDD, 1)}%</td>
+                    <td>{a.trades.length}</td>
+                    <td>{a.trades.length ? fmt(s.wr, 0) + "%" : "—"}</td>
+                    <td>{s.pf === Infinity ? "∞" : fmt(s.pf)}</td>
+                    <td>{a.pos ? (a.pos.side === "L" ? "Long" : "Short") : "—"}</td>
+                    <td>{a.halted ? <span className="neg">halted</span> : <span className="pos">live</span>}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="section">
+        <h2>Equity — all six accounts, last 60 days</h2>
         <div className="card">
-          <div className="empty">
-            No EA reporting yet. Attach the EAs to your demo accounts — setup steps in the{" "}
-            <a href="https://github.com/J3-84Ya-Work/gold-dashboard#readme" target="_blank">
-              repo README
-            </a>. First snapshot appears here within 60 seconds of an EA starting.
-          </div>
+          <Chart height={340} series={engines.map((e) => ({
+            name: e.key, color: COLORS[e.key], curve: accounts[e.key].curve,
+          }))} />
         </div>
-      ) : (
-        <div className="grid2">
-          {state.accounts.map((a) => {
-            const dayProfit = (a.deals ?? [])
-              .filter((d) => new Date(d.time * 1000).toDateString() === new Date().toDateString())
-              .reduce((s, d) => s + d.profit, 0);
-            const stale = Date.now() - a.received > 150_000;
-            const color = COLORS[a.strategy ?? ""] ?? "var(--ink-2)";
-            return (
-              <div className="card" key={a.account}>
-                <h2>
-                  <i style={{ background: color }} />
-                  {a.strategy ?? "?"} · #{a.account}
-                  {a.halted && <span className="badge loser">halted</span>}
-                  {stale && <span className="badge mixed">stale — check terminal</span>}
-                </h2>
-                <div className="sub">
-                  {a.symbol} · last report {new Date(a.received).toLocaleTimeString()}
-                </div>
-                <div className="bal">
-                  ${fmt(a.balance ?? 0)}
-                  <small className={dayProfit >= 0 ? "pos" : "neg"}>
-                    today {dayProfit >= 0 ? "+" : "−"}${fmt(Math.abs(dayProfit))}
-                  </small>
-                </div>
-                <div className="kv"><span>Equity</span><span>${fmt(a.equity ?? 0)}</span></div>
-                {a.pos ? (
-                  <div className="openpos">
-                    <b>{a.pos.side === "L" ? "LONG" : "SHORT"}</b> {a.pos.lots} lot @ ${fmt(a.pos.entry)} ·
-                    SL ${fmt(a.pos.sl)} ·
-                    <span className={a.pos.profit >= 0 ? "pos" : "neg"}>
-                      {" "}{a.pos.profit >= 0 ? "+" : "−"}${fmt(Math.abs(a.pos.profit))}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="openpos" style={{ borderLeftColor: "var(--grid)", color: "var(--muted)" }}>
-                    Flat
-                  </div>
-                )}
-                {(a.deals ?? []).length > 0 && (
-                  <div className="tblwrap" style={{ marginTop: 12 }}>
-                    <table>
-                      <thead><tr><th>Closed</th><th>Lots</th><th>Price</th><th>P/L</th></tr></thead>
-                      <tbody>
-                        {(a.deals ?? []).slice(0, 10).map((d, i) => (
-                          <tr key={i}>
-                            <td>{new Date(d.time * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
-                            <td>{d.lots}</td>
-                            <td>${fmt(d.price)}</td>
-                            <td className={d.profit >= 0 ? "pos" : "neg"}>
-                              {d.profit >= 0 ? "+" : "−"}${fmt(Math.abs(d.profit))}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
+      </div>
+
+      <div className="section">
+        <h2>Latest trades — all strategies</h2>
+        <div className="card tblwrap"><TradeTable trades={allTrades} showAcct /></div>
+      </div>
 
       <div className="warn">
-        Snapshots live in server memory — if Vercel recycles the instance the cards refill on the
-        next EA heartbeat (≤60s). Your MT5 terminals keep full history regardless. “Stale” badge =
-        no report for 2.5 minutes: terminal off, chart closed, or WebRequest URL not allowed.
+        Paper simulation on GC=F futures prices via Yahoo&apos;s rolling 60-day window — old trades
+        age out as the window moves. $2.50 SL on $50 ≈ 5% real risk per trade. Each strategy has a
+        matching MT5 EA (mt5/ folder in the repo) — run them on separate demo accounts and compare
+        each real account against its paper twin here.
       </div>
     </div>
   );
