@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useDashState, acctStats, Chart, TradeTable, COLORS, fmt } from "../ui";
+import { useDashState, acctStats, Chart, TradeTable, COLORS, fmt } from "./ui";
 
 export default function Overview() {
   const { st, err } = useDashState();

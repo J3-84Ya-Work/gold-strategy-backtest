@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { COLORS, fmt } from "./ui";
+import { COLORS, fmt } from "../ui";
 
 type Snap = {
   account: string; strategy?: string; symbol?: string;
